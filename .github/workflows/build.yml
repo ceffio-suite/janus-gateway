@@ -41,21 +41,22 @@ jobs:
       - name: Install buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # We publish with a DEDICATED token (GHCR_TOKEN secret) and not the
-      # GITHUB_TOKEN: the ceffio-suite organization policy imposes READ
-      # permissions on the automatic token ("Write permissions for workflows
-      # are disabled by the organization"), which would make the image push
-      # fail with "permission_denied".
+      # We authenticate with GITHUB_TOKEN, as ceffio-capture does: the job
+      # declares `packages: write` below, and that token can push to GHCR.
+      # The dedicated GHCR_TOKEN secret no longer authenticates — since
+      # 16 November the weekly build fails here with "denied: denied" and the
+      # scan never runs. A long-lived PAT is a second thing to expire; the
+      # automatic token is minted for every run.
       #
-      # We prefer a dedicated token over loosening the org policy: the
-      # GITHUB_TOKEN restriction is a good practice, we do not weaken it to
-      # make a build pass.
+      # NO LOGIN ON A PULL REQUEST: it builds with push: false, has nothing
+      # to publish, and must not depend on a credential.
       - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata (tags, labels)
         id: meta
