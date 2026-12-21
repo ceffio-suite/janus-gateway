@@ -29,6 +29,11 @@ env:
 
 jobs:
   build:
+    # THE WEEKLY RUN IS A SCAN, NOT A BUILD: it reads the published `latest`.
+    # Run 50827154861 proved GITHUB_TOKEN authenticates but the organization
+    # refuses the push (permission_denied: write_package); GHCR_TOKEN no
+    # longer authenticates either. A scan needs neither.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,12 +46,11 @@ jobs:
       - name: Install buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      # We authenticate with GITHUB_TOKEN, as ceffio-capture does: the job
-      # declares `packages: write` below, and that token can push to GHCR.
-      # The dedicated GHCR_TOKEN secret no longer authenticates — since
-      # 16 November the weekly build fails here with "denied: denied" and the
-      # scan never runs. A long-lived PAT is a second thing to expire; the
-      # automatic token is minted for every run.
+      # A DEDICATED TOKEN IS NEEDED TO PUSH: GITHUB_TOKEN authenticates but
+      # the organization refuses the write (`permission_denied: write_package`,
+      # measured on run 50827154861). GHCR_TOKEN is that token; it has stopped
+      # authenticating (since 16 Nov the login returns "denied: denied") and
+      # must be renewed. The weekly scan no longer depends on it.
       #
       # NO LOGIN ON A PULL REQUEST: it builds with push: false, has nothing
       # to publish, and must not depend on a credential.
@@ -56,7 +60,7 @@ jobs:
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata (tags, labels)
         id: meta
@@ -126,7 +130,9 @@ jobs:
   scan:
     name: scan the published image
     needs: build
-    if: github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/')
+    # always() because the scheduled run SKIPS build: it scans what is already
+    # published. On a tag, the scan requires a successful build first.
+    if: always() && (github.event_name == 'schedule' || (startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
